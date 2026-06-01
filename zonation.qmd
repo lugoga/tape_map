@@ -1,0 +1,102 @@
+---
+title: "Tanga-Pemba Biosphere Reserve"
+subtitle: "Zonation Scheme and Interactive Mapping"
+format: 
+  revealjs:
+    theme: default
+    transition: fade
+    slide-number: true
+author: "Masumbuko Semba"
+date: "June 2026"
+---
+
+## Project Overview
+
+::: {.fragment}
+### Tanga-Pemba (TAPE) Biosphere Reserve
+
+A comprehensive biosphere reserve designation in Tanzania integrating:
+- **Terrestrial ecosystems**: Forests, mangroves, and coastal habitats
+- **Marine ecosystems**: Coral reefs, islands, and conservation areas
+- **Human communities**: Local livelihoods and sustainable resource management
+:::
+
+::: {.fragment}
+### Zonation Purpose
+Develop a hierarchical spatial framework that maximizes ecological connectivity while maintaining governance coherence and supporting local stakeholder engagement.
+:::
+
+---
+
+## Zonation Scheme
+
+### Three Management Zones
+
+::: {.incremental .scrollable}
+- **Core Zones** 🛡️
+  - Strictly protected areas with high conservation value
+  - Include marine reserves, forests, and protected islands
+  - Managed for biodiversity preservation
+
+- **Buffer Zones** 🌊
+  - Surrounding Marine Managed Areas (MMAs)
+  - Collaborative Fisheries Management Areas (CFMAs)
+  - Support sustainable use and ecosystem services
+
+- **Transition Zones** 🌍
+  - Multi-use domains for local livelihoods
+  - Sustainable resource extraction
+  - Community engagement and development
+:::
+
+---
+
+## Key Ecological Features
+
+### Protected Elements
+
+| Feature Type | Examples | Zone |
+|:---|:---|:---|
+| **Forests** | Ngezi-Vumawimbi NFR, Coastal Forests | Core |
+| **Mangroves** | TAPE Mangrove Complex | Core |
+| **Marine Areas** | Misali Island MR, Maziwe MR | Core/Buffer |
+| **Islands** | Kirui, Kwale, Ulenge, Mwewe | Core |
+| **Cultural Sites** | Amboni Caves, Tongoni Ruins | Core |
+| **Fisheries** | CFMAs, CMGs | Buffer |
+
+---
+
+## Interactive Map Features
+
+### Explore the Zonation Map
+
+**Technology Stack:**
+- Leaflet.js mapping library
+- Multiple base layers (Satellite, OSM, Light map)
+- Real-time layer toggling
+
+**User Features:**
+- 🗺️ Click zones for detailed information
+- 📊 View area statistics (hectares & km²)
+- 🧭 Navigation controls and scale bar
+- 🔍 Fullscreen viewing
+- 🗺️ Minimap for spatial context
+
+**Access:** Open `index.html` in any modern web browser
+
+---
+
+## Development Team
+
+### Project Leadership
+
+::: {.incremental}
+**Lead Developer & Host**
+- **Masumbuko Semba**
+
+**Supporting Organizations**
+- **NATCOM** - National Coordination for Conservation
+- **IUCN** - International Union for Conservation of Nature
+
+*This project represents collaborative effort in marine spatial planning and biosphere reserve management for the Tanga-Pemba region of Tanzania.*
+:::

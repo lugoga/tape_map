@@ -1,0 +1,611 @@
+---
+title: "zonation"
+format: html
+date: "2024-05-16"
+---
+
+
+```{r}
+require(sf)
+require(ggspatial)
+require(tidyverse)
+require(leaflet)
+require(leaflet.extras)
+require(htmlwidgets)
+require(gt)
+require(tidyplots)
+require(terra)
+require(tidyterra)
+library(ggpp)
+
+
+```
+
+
+```{r}
+tape = st_read('data/spatial/tape/proposed_tape_extent__proposed_mab_expanded.gpkg') |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+
+africa = st_read('f:/2023/FAD/geopackages/africa_wgs84.gpkg')
+ea = africa |> filter(CNTRY_NAME %in% c('Tanzania', 'Kenya', 'Uganda')) 
+```
+
+
+# My approach
+
+The zoning scheme for the Tanga–Pemba (TAPE) Biosphere Reserve was developed through a hierarchical spatial integration of statutory management units and priority ecological features to maximize ecological connectivity and governance coherence. Core zones were delineated by combining strictly protected and high-conservation areas, including the Tanga marine reserves, Misali Island, Ngezi Forest, key mangrove habitats, and TACMAP areas classified as ecologically sensitive (including former “Specified” zones). Buffer zones were then defined from surrounding Marine Managed Areas (MMAs) and Collaborative Fisheries Management Areas (CFMAs), followed by geometric subtraction of all core overlaps to maintain clear spatial separation and a consistent management gradient. The transition zone was subsequently identified as the residual area within the proposed TAPE boundary after removal of core and buffer extents, representing the multi-use domain intended for sustainable resource use and local livelihood activities aligned with broader conservation objectives.
+
+## Core Zones
+### TACMAP Zones
+Tacmap zones are already classified as core and specified, so we can just rename the specified zones to Core as well.
+
+```{r}
+tacmap_zones = st_read('data/spatial/tacmap_zones.gpkg') |> 
+    st_make_valid()
+
+tacmap_zones =tacmap_zones |> 
+    mutate(type = str_replace_all(type, 'Specified', 'Buffer'))  |> 
+    st_set_geometry('geometry') |> 
+    select(type, name) |> 
+    filter(!name %in% c('Kirui', 'Kwale', 'Ulenge', 'Mwemwe', 'Maziwe')) 
+
+
+core = tacmap_zones |> 
+    filter(type == 'Core') |> 
+    st_as_sf()
+
+buffer = tacmap_zones |> 
+    filter(!type == 'Core') |> 
+    st_as_sf()
+
+ggplot()  +
+    geom_sf(data = buffer, aes(fill = type), color = NA) +
+    geom_sf(data = core, aes(fill = type), color = NA)
+
+# coreInBuffer = core |> filter(lengths(st_within(geometry, buffer)) > 0)
+
+# buffer |> 
+#     st_difference(st_union(coreInBuffer)) |> 
+#     mapview::mapview()
+
+
+
+tacmap_zones = buffer |> 
+    st_difference(st_union(core)) |> 
+    rbind(core)
+
+tacmap_zones |> mapview::mapview(zcol = 'type')
+
+tacmap_buffer = tacmap_zones |> 
+    filter(type == 'Buffer') 
+
+tacmap_core = tacmap_zones |> 
+    filter(type == 'Core') 
+```
+
+### MMAs core
+
+```{r}
+mma = st_read('data/spatial/mma.gpkg') |> 
+    janitor::clean_names() 
+
+tanga_mma = mma |> 
+    filter(name %in% c('Maziwe MR', 'Kirui Island', 'Kwale Island', 'Ulenge Island', 'Mwewe Island', 'Misali')) |> 
+    mutate(type = 'Core')|> 
+    select(type, name)  |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+
+tanga_mma_union = tanga_mma |> st_union()
+
+tanga_mma |> mapview::mapview()
+```
+
+### Mangroves core
+
+```{r}
+mangrove_core = st_read('data/spatial/tape/tape_mangroves_core.gpkg') |> 
+    st_make_valid() |> 
+    mutate(type = 'Core', name = "Mangrove") |> 
+    select(type, name) |> 
+    st_set_geometry('geometry')
+
+ngezi_core = st_read('data/spatial/tape/ngezi_forest.gpkg') |> 
+    st_make_valid() |> 
+    mutate(type = 'Core', name = "Ngezi") |> 
+    select(type, name) |> 
+    st_set_geometry('geometry')
+
+coastal_forest_core = st_read('data/spatial/tape/tape_coastal_forest.gpkg') |> 
+    st_make_valid() |> 
+    mutate(type = 'Core') |> 
+    select(type, name = FORESTNAME) |> 
+    st_set_geometry('geometry')
+
+```
+
+
+
+### Amboni
+Amboni has both the core and buffer zones, so we can just combine them and rename the type to match the other layers.
+
+```{r}
+amboni_core = st_read('April 2026 Draft/buffer2.kml') |> 
+    st_zm() |> 
+    transmute(type = 'Core', name = 'Amboni') |> 
+    select(type, name) |> 
+    st_set_geometry('geometry') |> 
+    st_make_valid()
+
+
+amboni_buffer = st_read('April 2026 Draft/buffer3.kml') |> 
+    st_zm() |> 
+    transmute(type = 'Buffer', name = 'Amboni') |> 
+    select(type, name) |> 
+    st_set_geometry('geometry') |> 
+    st_make_valid()
+
+amboni = amboni_core |> 
+    rbind(amboni_buffer)
+    
+    
+ amboni   |> 
+    mapview::mapview(zcol = 'type')
+
+
+```
+
+### Combine all core zones
+
+```{r}
+combined_core_zones = tanga_mma |> 
+    rbind(mangrove_core) |> 
+    rbind(ngezi_core) |> 
+    rbind(coastal_forest_core) |>
+    rbind(amboni_core) |> 
+    rbind(tacmap_core) |> 
+    select(type, name)
+        
+combined_core_zones |> mapview::mapview(zcol = 'type')
+
+```
+
+## Buffer zones
+### CFMA & CMG
+- Since all CMG are within the PECCA MMA, we only need to do this for the CFMA
+
+```{r}
+tacmap_buffer = tacmap_zones |> 
+    filter(type == 'Buffer') 
+```
+
+```{r}
+cfmas = st_read('data/spatial/cfmas_mainland_pemba.gpkg') 
+
+cmg = cfmas |> 
+    # st_drop_geometry() |> 
+    # select(name) |> distinct() |> 
+    filter(name %in% c('KUKACHOKI', 'STAMISHIMA', 'MKIZIKWAMI', 'MSEGAFU'))
+
+cfma_tanga = cfmas |> 
+    filter(name %in% c('Boma-Mahandakini', 'Boza-Sange', 'DeepSea',  'Mwarongo-Sahare')) |> #
+    filter(!st_is_empty(geom)) |> 
+    mutate(type = 'Buffer') |> 
+    select(type, name) |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+
+cfma_tanga = cfma_tanga |> 
+    st_difference(st_union(combined_core_zones |> st_make_valid())) 
+
+cfma_tanga |> mapview::mapview()
+
+
+```
+
+```{r}
+mma_buffer = mma |> 
+    filter(name %in% c('Pemba Channel CA')) |> 
+    mutate(type = 'Buffer') |> 
+    select(type, name)  |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+```
+
+
+```{r}
+amboni_buffer = st_read('April 2026 Draft/buffer3.kml') |> 
+    st_zm() |> 
+    transmute(type = 'Buffer', name = 'Amboni') |> 
+    select(type, name) |> 
+    st_set_geometry('geometry') 
+```
+
+
+
+```{r}
+mma_cfma_amboni_buffer =  mma_buffer|> 
+    rbind(cfma_tanga) |> 
+    rbind(amboni_buffer) |> 
+    rbind(tacmap_buffer) |> 
+    select(type, name) |> 
+    # st_crop(tape) |> 
+    st_intersection(tape) |> 
+    select(type, name)
+    
+mma_cfma_amboni_buffer |> 
+    filter(!st_is_empty(geometry)) |>
+    mapview::mapview(zcol = 'name')
+```
+
+
+## Transition zones
+-  areas outside of the core and, MMA and CFMA/CMG become transition
+
+```{r}
+mma_transition = mma |> 
+    filter(name %in% c('Tanga Coelacanth')) |> 
+    mutate(type = 'Transition') |> 
+    select(type, name)  |> 
+    # st_difference(st_union(combined_core_zones |> st_make_valid())) |>
+    st_difference(st_union(mma_cfma_amboni_buffer)) |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+
+mma_transition |> mapview::mapview()
+```
+
+
+```{r}
+old_s2 <- sf::sf_use_s2(FALSE)
+
+transition = tape |> 
+    st_difference(st_union(mma_transition)) |> 
+    st_difference(st_union(combined_core_zones)) |> 
+    st_difference(st_union(mma_cfma_amboni_buffer)) |> 
+    mutate(type = "Transition") |> 
+    select(type, name)  |> 
+    rbind(mma_transition)
+ 
+sf::sf_use_s2(old_s2)
+
+transition |> mapview::mapview()
+
+```
+
+
+## Combine all zones
+
+```{r}
+
+tape_zones = transition |> 
+    rbind(combined_core_zones) |> 
+    rbind(mma_cfma_amboni_buffer) |> 
+    rename(zone = type) |> 
+    mutate(name = str_replace_all(name, 'Tongoni Reef', 'Tongoni Ruins'))  |>
+  dplyr::mutate(
+    name = str_replace_all(name, 'Forest Reserve', 'FR'),
+    name = str_replace_all(name, 'Ngezi', 'Ngezi-Vumawimbi NFR'),
+    name = str_replace_all(name, 'Island', 'MR'),
+    name = str_replace_all(name, 'Amboni', 'AMboni Caves')
+  ) 
+    
+tape_zones|>
+    mapview::mapview(zcol = 'zone')
+
+tape_zones |> st_write('data/spatial/tape/tape_zones_may26.gpkg', append = FALSE)
+
+```
+
+```{r}
+leaflet() |>
+    addProviderTiles(providers$Esri.WorldImagery, group = "Satellite") |>
+    addProviderTiles(providers$OpenStreetMap, group = "OSM") |>
+    addPolygons(data = transition_zones, color = "#ff5500", weight = 1, fillOpacity = 0.4, 
+                group = "Transition", label = ~paste("Transition:", name)) |> 
+    addPolygons(data = mma_cfma_amboni_buffer_chopped, color = "#ffff00", weight = 1, fillOpacity = 0.6, 
+                group = "Buffer", label = ~paste("Buffer:", name)) |> 
+    addPolygons(data = combined_core_zones, color = "#38a800", weight = 1, fillOpacity = 0.8, 
+                group = "Core", label = ~paste("Core:", name)) |> 
+    addPolygons(data = tape, color = "black", weight = 4, fill = FALSE, dashArray = "5, 10",
+                group = "TAPE Extent", label = ~paste("TAPE Extent:", name)) |>
+    addLayersControl(
+        baseGroups = c("Satellite", "OSM"),
+        overlayGroups = c("Core", "Buffer", "Transition", "TAPE Extent"), 
+        options = layersControlOptions(collapsed = FALSE)
+    ) |> 
+    addFullscreenControl() |>
+    addScaleBar(position = "bottomleft") |>
+    addLegend(
+        position = "bottomright", 
+        layerId = "zonation_legend",
+        colors = c("#38a800", "#ffff00", "#ff5500"),
+        labels = c("Core", "Buffer", "Transition"),
+        title = "TAPE Zonation",
+        opacity = 0.8
+    )
+```
+
+
+
+
+## Finalize the map and table for the report
+
+
+```{r}
+mma = st_read('data/spatial/mma.gpkg') |> 
+    janitor::clean_names() 
+
+tape = st_read('data/spatial/tape/proposed_tape_extent__proposed_mab_expanded.gpkg') |> 
+    st_make_valid() |> 
+    st_set_geometry('geometry')
+
+africa = st_read('f:/2023/FAD/geopackages/africa_wgs84.gpkg')
+ea = africa |> filter(CNTRY_NAME %in% c('Tanzania', 'Kenya', 'Uganda')) 
+
+districts = st_read('f:/2023/FAD/geopackages/districts.gpkg') |> 
+    st_make_valid()
+
+tape_zones = st_read('data/spatial/tape/tape_zones_may26.gpkg', quiet = TRUE)|>
+    st_set_geometry('geometry') |> 
+    st_cast("POLYGON") |> 
+    # st_join(districts |> select(district), join = st_is_within_distance, dist = 5000, left = TRUE) |> 
+    mutate(
+        feature_type = case_when(
+            str_detect(name, "FR|Ngezi|Forest") ~ "Forest",
+            str_detect(name, "Mangrove") ~ "Mangrove",
+            str_detect(name, "MR|Island|Reef|Ruins") ~ "Marine Reserve/Island",
+            str_detect(name, "Caves") ~ "Geological/Cultural",
+            str_detect(name, "Pemba Channel") ~ "Conservation Area",
+            str_detect(name, "Misali") ~ "Conservation Area",
+            str_detect(name, "CFMA|CMG|Boma|Boza|DeepSea|Mwarongo") ~ "Fisheries Management",
+            zone == "Transition" ~ "Multi-use Transition",
+            TRUE ~ "Other"
+        )
+    ) |> 
+    mutate(
+        area_ha = as.numeric(st_area(geometry)) / 10000,
+        area_km2 = area_ha / 100,
+        lon = st_coordinates(st_centroid(geometry))[,1],
+        lat = st_coordinates(st_centroid(geometry))[,2]
+    ) |> 
+    st_as_sf()
+
+tape_zones |> mapview::mapview(zcol = 'zone')
+
+
+
+
+```
+
+
+```{r}
+#| figwidth: 10
+#| figheight: 10
+
+# Combine all zones into a single sf object for area calculation
+# 
+
+
+tape_zones <- tape_zones |>
+    st_make_valid() |> 
+    mutate(
+        area_ha  = as.numeric(st_area(geometry)) / 10000,
+        area_km2 = area_ha / 100,
+        lon      = st_coordinates(st_centroid(geometry))[, 1],
+        lat      = st_coordinates(st_centroid(geometry))[, 2]
+    )
+
+tape_zonation_area <- tape_zones  |>
+  st_transform(32737) |> 
+  mutate(area_ha = as.numeric(st_area(geometry)) / 10000) |> 
+  st_drop_geometry() |> 
+  group_by(zone) |> 
+  summarise(area_ha = sum(area_ha), .groups = "drop") |> 
+  mutate(
+    area_km2 = area_ha / 100,
+    percentage = round((area_ha / sum(area_ha)) * 100, 2)
+    )
+
+tape_zonation_area <- bind_rows(
+  tape_zonation_area,
+  tibble::tibble(
+    zone = "Total",
+    area_ha = sum(tape_zonation_area$area_ha),
+    area_km2 = sum(tape_zonation_area$area_km2),
+    percentage = sum(tape_zonation_area$percentage)
+  )
+) |> 
+  arrange(area_ha)
+
+
+
+label_df <- tape_zones |> 
+    filter(zone %in% c("Buffer", "Core"))  |> 
+  sf::st_point_on_surface()|>
+    dplyr::mutate(
+        X = sf::st_coordinates(geometry)[,1],
+        Y = sf::st_coordinates(geometry)[,2]
+    )|>
+  sf::st_set_geometry(NULL) |> 
+  distinct(name, .keep_all = TRUE)
+
+label_df2 <- tape_zones |> 
+    filter(zone == "Buffer") |>
+  sf::st_point_on_surface() |>
+  dplyr::mutate(
+    X = sf::st_coordinates(geometry)[,1],
+    Y = sf::st_coordinates(geometry)[,2]
+  ) |>
+  sf::st_set_geometry(NULL)
+
+```
+
+
+
+```{r}
+main_map <- ggplot() +
+    geom_sf(data = ea, fill = "#beb297", color = "#969696", linewidth = 0.3) +
+    geom_sf(data = tape, aes(color = "TAPE Extent"), fill = NA, linewidth = 0.8, linetype = "dashed") +
+    geom_sf(data = tape_zones |> filter(zone == "Transition") , aes(fill = "Transition"), color = NA, alpha = 1) +
+    geom_sf(data = tape_zones |> filter(zone == "Buffer") , aes(fill = "Buffer"), color = NA, alpha = 1) +
+    geom_sf(data = tape_zones |> filter(zone == "Core") , aes(fill = "Core"), color = NA, alpha = 1)  +
+    geom_sf(data = mma |> filter(name == 'Tanga Coelacanth'), aes(color = "TaCMP Boundary"), fill = NA, linetype = "42", linewidth = 0.5) +
+    
+scale_fill_manual(
+  values = c("Core" = "#38a800", "Buffer" = "#ffff00", "Transition" = "#ff5500"),
+  name = "Zonation"
+  ) +
+    ggnewscale::new_scale_fill() +
+    geom_rect(aes(xmin = -Inf, xmax = -Inf, ymin = -Inf, ymax = -Inf, fill = "Land"), color = NA, alpha = 0) +
+    geom_rect(aes(xmin = -Inf, xmax = -Inf, ymin = -Inf, ymax = -Inf, fill = "Ocean"), color = NA, alpha = 0)+
+scale_fill_manual(values = c("Land" = "#beb297", "Ocean" = "#a6cee3"), name = "Geography", guide = "none") +
+ggrepel::geom_text_repel(
+  data = label_df |> dplyr::filter(!name %in% c("Mangrove", "Boza-Sange", "Mwarongo-Sahare", "DeepSea", "Boma-Mahandakini")),
+  aes(x = X, y = Y, label = name),
+  siz52e = 4.5, alpha = 0.8, label.padding = unit(0.1, "lines"),
+  max.overlaps = Inf, force = 2, nudge_x = -0.12, nudge_y = 0.02,
+  direction = "both", hjust = 1, segment.size = 0.2
+) +
+# ggrepel::geom_text_repel(
+#   data = label_df2 |> dplyr::filter(name != "Mangrove"),
+#   aes(x = X, y = Y, label = name),
+#   size = 4.5, alpha = 0.8, label.padding = unit(0.1, "lines"),
+#   max.overlaps = 20, force = 0.5, nudge_x = -0.15,
+#   direction = "y", hjust = 0, segment.size = 0.2
+# ) +
+geom_table_npc(
+  data = tibble(
+    x = 0.95,
+    y = 0.05,
+    tbl = list(tape_zonation_area |> select(-area_ha) |> rename(share = percentage) |>
+                 mutate(across(where(is.numeric), ~scales::comma(.x, accuracy = 0.1))) |>
+                 rename_with(toupper))
+  ),
+  aes(npcx = x, npcy = y, label = tbl),
+  npcx = 0.97, npcy = 0.76,
+  hjust = 1, vjust = 0,
+  table.theme = ggpp::ttheme_gtbw(
+    base_size = 11,
+    core = list(fg_params = list(hjust = 1, x = .9)),
+    colhead = list(fg_params = list(fontface = "bold"))
+    )
+    ) + 
+    metR::scale_x_longitude(breaks = scales::pretty_breaks(5)) +
+    metR::scale_y_latitude(breaks = scales::pretty_breaks(4)) +
+    scale_color_manual(values = c("TAPE Extent" = "black", "TaCMP Boundary" = "black"), name = "Boundaries") +
+    guides(fill = guide_legend(order = 1, override.aes = list(alpha = 1)), color = guide_legend(order = 2)) +
+    annotation_scale(location = "br", width_hint = 0.15) +
+    annotation_north_arrow(location = "tr", which_north = "true", 
+                           style = north_arrow_fancy_orienteering) +
+    labs(
+        title = "Tanga-Pemba MAB",
+        subtitle = "Delineated Zones: Core, Buffer, and Transition Zones",
+        x = "Longitude", y = "Latitude"
+    ) +
+    coord_sf(
+        xlim = c(st_bbox(tape)["xmin"]-.1, st_bbox(tape)["xmax"]+.1),
+        ylim = c(st_bbox(tape)["ymin"]-.1, st_bbox(tape)["ymax"]+.2),
+        expand = FALSE
+    ) +
+    annotate("text", x = 39.1, y = -5.0, label = "TANGA", fontface = "italic", size = 5, color = "grey0") +
+    annotate("text", x = 39.8, y = -5.2, label = "PEMBA", fontface = "italic", size = 5, color = "grey0") +
+    annotate("text", x = 38.9, y = -4.9, label = "TANZANIA", fontface = "bold", size = 6, color = "black") +
+    annotate("text", x = 39.25, y = -4.54, label = "KENYA", fontface = "bold", size = 6, color = "black") +
+    theme_bw(base_size = 12) +
+    theme(
+        panel.background = element_rect(fill = "#a6cee3"), 
+        panel.grid.major = element_line(color = "white", linewidth = 0.2, linetype = "dashed"),
+        legend.position = c(.105,.55), 
+        legend.background = element_rect(fill = "white", color = "black", linewidth = 0.4), 
+        legend.title = element_text(face = "bold"),
+        plot.title = element_text(size = 24, face = "bold"),
+        plot.subtitle = element_text(size = 14), 
+        axis.title = element_blank(), axis.text.y = element_text(angle = 90), 
+        axis.line = element_line(color = "black", linewidth = 0.5)
+    )
+
+
+# Create Inset Map
+inset_map <- ggplot() +
+    geom_sf(data = ea, fill = "white", color = "grey70") +
+    geom_sf(data = tape |> st_centroid() |> st_transform(32737) |> st_buffer(dist = 75000) |> st_transform(4326), fill = 'red', color = "red",) +
+    coord_sf(xlim = c(30, 45), ylim = c(-12, 5))  +
+    annotate("text", x = 37.9, y = 0.9, label = "KENYA", fontface = "plain", size = 4, color = "black")  +
+    annotate("text", x = 33.9, y = -4.9, label = "TANZANIA", fontface = "plain", size = 4, color = "black")+
+    theme_void() +
+    theme(
+        panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5),
+        panel.background = element_rect(fill = "white")
+    )
+
+# Combine using cowplot
+library(cowplot)
+
+tape_static_map <- ggdraw(main_map) +
+    draw_plot(
+        inset_map,
+        x = 0.055,       # Horizontal position
+        y = 0.71,       # Vertical position
+        width = 0.2,    # Width of inset
+        height = 0.2    # Height of inset
+    )
+
+tape_static_map
+
+# ggsave('April 2026 Draft/tape_zonation_map_with_inset.png', plot = final_plot, width = 10, height = 10, dpi = 600, units = "in")
+```
+
+
+```{r}
+
+make_popup <- function(df) {
+  paste0(
+    "<div style='font-family: sans-serif; padding: 10px; min-width: 150px;'>",
+    "<h4 style='margin: 0 0 5px 0; color: #2c3e50; border-bottom: 1px solid #eee;'>", df$name, "</h4>",
+    "<div style='font-size: 12px; color: #7f8c8d; margin-bottom: 8px;'>", df$zone, " Zone</div>",
+    "<table style='width: 100%; font-size: 12px;'>",
+    "<tr><td><strong>Area (ha):</strong></td><td style='text-align: right;'>", format(round(df$area_ha, 1), big.mark=","), "</td></tr>",
+    "<tr><td><strong>Area (km²):</strong></td><td style='text-align: right;'>", format(round(df$area_km2, 2), big.mark=","), "</td></tr>",
+    "<tr><td><strong>Longitude:</strong></td><td style='text-align: right;'>", round(df$lon, 4), "</td></tr>",
+    "<tr><td><strong>Latitude:</strong></td><td style='text-align: right;'>", round(df$lat, 4), "</td></tr>",
+    "</table></div>"
+  )
+}
+
+tape_interactive_map = leaflet() |> 
+    addProviderTiles(providers$OpenStreetMap, group = "OSM") |>
+    addProviderTiles(providers$Esri.WorldImagery, group = "Satellite") |>
+    addProviderTiles(providers$CartoDB.Positron, group = "Light") |>
+    addPolygons(data = tape_zones |> filter(zone == "Transition"), color = "#ff5500", weight = 1, fillOpacity = 1, group = "Transition", 
+                label = ~name, popup = ~make_popup(tape_zones |> filter(zone == "Transition"))) |> 
+    addPolygons(data = tape_zones |> filter(zone == "Buffer"), color = "#ffff00", weight = 1, fillOpacity = 1, group = "Buffer", 
+                label = ~name, popup = ~make_popup(tape_zones |> filter(zone == "Buffer"))) |> 
+    addPolygons(data = tape_zones |> filter(zone == "Core"), color = "#38a800", weight = 1, fillOpacity = 1, group = "Core", 
+                label = ~name, popup = ~make_popup(tape_zones |> filter(zone == "Core"))) |> 
+    addPolygons(data = tape, color = "black", weight = 2, fill = FALSE, dashArray = "5, 5", group = "TAPE Boundary") |> 
+    addPolygons(data = mma |> filter(name == 'Tanga Coelacanth'), color = "#2980b9", weight = 2, fill = FALSE, group = "Tanga Coelacanth") |> 
+    addPolygons(data = mma |> filter(name == 'Pemba Channel CA'), color = "#8e44ad", weight = 2, fill = FALSE, group = "PECCA") |> 
+    addLayersControl(
+        baseGroups = c("OSM", "Satellite", "Light"),
+        overlayGroups = c("Transition", "Buffer", "Core", "TAPE Boundary", "Tanga Coelacanth", "PECCA"),
+        options = layersControlOptions(collapsed = FALSE)
+    ) |>
+    addLegend(
+        position = "bottomright",
+        colors = c("#38a800", "#ffff00", "#ff5500"),
+        labels = c("Core", "Buffer", "Transition"),
+        title = "Biosphere Zones",
+        opacity = 1
+    ) |> 
+  addScaleBar(position = "bottomleft") %>%
+  addFullscreenControl() %>%
+  addMiniMap(tiles = providers$CartoDB.Positron, toggleDisplay = TRUE, position = "bottomleft")
+
+tape_interactive_map
+
+# tape_interactive_map |> htmlwidgets::saveWidget('index.html', selfcontained = TRUE)
+
+```
+
